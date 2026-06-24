@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PDF to Google Docs</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#222;}
+
+  .pdftool-wrap{
+    max-width:680px;
+    margin:0 auto;
+    padding:28px 20px 36px;
+    font-family:'Segoe UI',Arial,sans-serif;
+  }
+
+  /* ── Header ── */
+  .pdftool-header{text-align:center;margin-bottom:28px;}
+  .pdftool-header h2{
+    font-size:1.55rem;
+    font-weight:700;
+    color:#1a73e8;
+    letter-spacing:-.3px;
+    margin-bottom:6px;
+  }
+  .pdftool-header p{font-size:.82rem;color:#666;}
+
+  /* ── Drop Zone ── */
+  #dropZone{
+    border:2.5px dashed #1a73e8;
+    border-radius:12px;
+    padding:36px 20px;
+    text-align:center;
+    cursor:pointer;
+    transition:background .2s,border-color .2s;
+    background:#f0f6ff;
+    position:relative;
+  }
+  #dropZone.dragover{background:#dceeff;border-color:#0d5db5;}
+  #dropZone svg{width:46px;height:46px;margin-bottom:10px;fill:#1a73e8;}
+  #dropZone p{font-size:.9rem;color:#444;margin-bottom:6px;}
+  #dropZone small{font-size:.75rem;color:#888;}
+  #pdfInput{display:none;}
+
+  /* ── File Info Bar ── */
+  #fileInfo{
+    display:none;
+    align-items:center;
+    gap:10px;
+    background:#e8f0fe;
+    border-radius:8px;
+    padding:10px 14px;
+    margin-top:14px;
+    font-size:.84rem;
+    color:#1a73e8;
+  }
+  #fileInfo svg{width:20px;height:20px;fill:#1a73e8;flex-shrink:0;}
+  #fileName{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
+  #fileSize{color:#555;flex-shrink:0;}
+  #clearBtn{
+    background:none;border:none;cursor:pointer;padding:2px;line-height:1;
+    color:#c00;font-size:1.1rem;flex-shrink:0;
+  }
+
+  /* ── Options Grid ── */
+  .options-section{margin-top:20px;}
+  .options-section h3{font-size:.88rem;font-weight:700;color:#333;margin-bottom:12px;text-transform:uppercase;letter-spacing:.5px;}
+  .options-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  @media(max-width:480px){.options-grid{grid-template-columns:1fr;}}
+
+  .opt-card{
+    border:1.5px solid #dde3f0;
+    border-radius:9px;
+    padding:12px 14px;
+    display:flex;
+    align-items:flex-start;
+    gap:10px;
+    cursor:pointer;
+    transition:border-color .15s,background .15s;
+    background:#fafbff;
+  }
+  .opt-card:hover{border-color:#1a73e8;background:#f0f6ff;}
+  .opt-card input[type=checkbox]{
+    margin-top:2px;
+    accent-color:#1a73e8;
+    width:15px;height:15px;flex-shrink:0;
+  }
+  .opt-card label{cursor:pointer;font-size:.82rem;color:#333;line-height:1.4;}
+  .opt-card label strong{display:block;font-size:.85rem;color:#111;margin-bottom:2px;}
+
+  /* ── Page Range ── */
+  .page-range-wrap{
+    display:none;
+    margin-top:12px;
+    align-items:center;
+    gap:8px;
+    font-size:.83rem;
+    color:#444;
+  }
+  .page-range-wrap input[type=number]{
+    width:68px;
+    padding:5px 8px;
+    border:1.5px solid #bbb;
+    border-radius:6px;
+    font-size:.83rem;
+    color:#222;
+    text-align:center;
+  }
+  .page-range-wrap input[type=number]:focus{outline:none;border-color:#1a73e8;}
+
+  /* ── Heading Style Selector ── */
+  .heading-style-wrap{
+    margin-top:14px;
+    display:none;
+  }
+  .heading-style-wrap label{font-size:.82rem;color:#444;display:block;margin-bottom:5px;font-weight:600;}
+  .heading-style-wrap select{
+    width:100%;
+    padding:7px 10px;
+    border:1.5px solid #bbb;
+    border-radius:7px;
+    font-size:.83rem;
+    color:#222;
+    background:#fff;
+  }
+  .heading-style-wrap select:focus{outline:none;border-color:#1a73e8;}
+
+  /* ── Font Size Selector ── */
+  .font-wrap{
+    margin-top:14px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-size:.83rem;
+    color:#444;
+  }
+  .font-wrap select{
+    padding:6px 10px;
+    border:1.5px solid #bbb;
+    border-radius:7px;
+    font-size:.83rem;
+    color:#222;
+    background:#fff;
+  }
+
+  /* ── Convert Button ── */
+  #convertBtn{
+    display:block;
+    width:100%;
+    margin-top:22px;
+    padding:14px 10px;
+    background:linear-gradient(135deg,#1a73e8 0%,#0d5db5 100%);
+    color:#fff;
+    font-size:1rem;
+    font-weight:700;
+    border:none;
+    border-radius:10px;
+    cursor:pointer;
+    letter-spacing:.3px;
+    transition:opacity .2s,transform .1s;
+    box-shadow:0 3px 10px rgba(26,115,232,.28);
+  }
+  #convertBtn:hover{opacity:.92;transform:translateY(-1px);}
+  #convertBtn:active{transform:translateY(0);}
+  #convertBtn:disabled{opacity:.5;cursor:not-allowed;transform:none;}
+
+  /* ── Progress ── */
+  #progressWrap{display:none;margin-top:18px;}
+  #progressBar{
+    height:9px;
+    border-radius:99px;
+    background:#e2e9f7;
+    overflow:hidden;
+    margin-bottom:8px;
+  }
+  #progressFill{
+    height:100%;
+    width:0%;
+    background:linear-gradient(90deg,#1a73e8,#34a853);
+    border-radius:99px;
+    transition:width .3s ease;
+  }
+  #progressText{font-size:.8rem;color:#555;text-align:center;}
+
+  /* ── Status ── */
+  #status{
+    margin-top:14px;
+    font-size:.85rem;
+    border-radius:8px;
+    padding:10px 14px;
+    display:none;
+    align-items:center;
+    gap:8px;
+    line-height:1.45;
+  }
+  #status.success{background:#e6f4ea;color:#1e6b3b;border:1px solid #b7dfc4;display:flex;}
+  #status.error{background:#fce8e6;color:#c0392b;border:1px solid #f5b7b1;display:flex;}
+  #status.info{background:#e8f0fe;color:#174ea6;border:1px solid #aecbfa;display:flex;}
+
+  /* ── Preview Panel ── */
+  #previewPanel{
+    display:none;
+    margin-top:20px;
+    border:1.5px solid #dde3f0;
+    border-radius:10px;
+    overflow:hidden;
+  }
+  .preview-header{
+    background:#f0f6ff;
+    padding:10px 14px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    border-bottom:1px solid #dde3f0;
+  }
+  .preview-header span{font-size:.84rem;font-weight:700;color:#1a73e8;}
+  #previewContent{
+    padding:14px 16px;
+    max-height:220px;
+    overflow-y:auto;
+    font-size:.8rem;
+    color:#333;
+    white-space:pre-wrap;
+    line-height:1.6;
+    background:#fff;
+  }
+
+  /* ── Stats ── */
+  #statsBar{
+    display:none;
+    margin-top:14px;
+    background:#f8f9ff;
+    border:1.5px solid #dde3f0;
+    border-radius:9px;
+    padding:10px 16px;
+    display:none;
+    flex-wrap:wrap;
+    gap:14px;
+  }
+  .stat-item{font-size:.78rem;color:#555;}
+  .stat-item strong{display:block;font-size:1.05rem;color:#1a73e8;font-weight:700;}
+
+  /* ── Action Buttons Row ── */
+  #actionRow{
+    display:none;
+    gap:10px;
+    margin-top:16px;
+    flex-wrap:wrap;
+  }
+  .action-btn{
+    flex:1;
+    min-width:130px;
+    padding:10px 12px;
+    border:2px solid #1a73e8;
+    border-radius:8px;
+    background:#fff;
+    color:#1a73e8;
+    font-size:.84rem;
+    font-weight:700;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    transition:background .15s,color .15s;
+  }
+  .action-btn:hover{background:#1a73e8;color:#fff;}
+  .action-btn.primary{background:#1a73e8;color:#fff;}
+  .action-btn.primary:hover{background:#0d5db5;}
+  .action-btn svg{width:16px;height:16px;fill:currentColor;flex-shrink:0;}
+
+  /* ── Tips ── */
+  .tips-section{
+    margin-top:22px;
+    background:#fffbea;
+    border:1px solid #f0d060;
+    border-radius:9px;
+    padding:12px 15px;
+    font-size:.78rem;
+    color:#6b5900;
+    line-height:1.6;
+  }
+  .tips-section strong{color:#4a3d00;display:block;margin-bottom:4px;}
+
+  /* ── Responsive ── */
+  @media(max-width:420px){
+    .pdftool-header h2{font-size:1.25rem;}
+    #convertBtn{font-size:.93rem;padding:12px;}
+  }
+</style>
+</head>
+<body>
+
+<div class="pdftool-wrap">
+
+  <!-- Header -->
+  <div class="pdftool-header">
+    <h2>PDF to Google Docs</h2>
+    <p>Convert PDF into editable DOCX for Google Docs</p>
+  </div>
+
+  <!-- Drop Zone -->
+  <div id="dropZone" onclick="document.getElementById('pdfInput').click()"
+       ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 1.5L18.5 9H13V3.5zM6 20V4h5v7h7v9H6z"/></svg>
+    <p><strong>Click to select</strong> or drag &amp; drop your PDF here</p>
+    <small>PDF files only · Max 50 MB</small>
+    <input type="file" id="pdfInput" accept="application/pdf" onchange="handleFileSelect(this)"/>
+  </div>
+
+  <!-- File Info -->
+  <div id="fileInfo">
+    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 1.5L18.5 9H13V3.5z"/></svg>
+    <span id="fileName">file.pdf</span>
+    <span id="fileSize"></span>
+    <button id="clearBtn" onclick="clearFile()" title="Remove file">✕</button>
+  </div>
+
+  <!-- Options -->
+  <div class="options-section">
+    <h3>Conversion Options</h3>
+    <div class="options-grid">
+
+      <div class="opt-card">
+        <input type="checkbox" id="optHeadings" checked/>
+        <label for="optHeadings">
+          <strong>Auto-Detect Headings</strong>
+          Bold / ALL CAPS lines become Word headings
+        </label>
+      </div>
+
+      <div class="opt-card">
+        <input type="checkbox" id="optPageBreaks" checked/>
+        <label for="optPageBreaks">
+          <strong>Page Breaks</strong>
+          Insert a page break between each PDF page
+        </label>
+      </div>
+
+      <div class="opt-card">
+        <input type="checkbox" id="optPageNumbers"/>
+        <label for="optPageNumbers">
+          <strong>Page Numbers</strong>
+          Add page number labels inside the DOCX
+        </label>
+      </div>
+
+      <div class="opt-card">
+        <input type="checkbox" id="optTrimWhitespace" checked/>
+        <label for="optTrimWhitespace">
+          <strong>Clean Whitespace</strong>
+          Remove extra blank lines &amp; trailing spaces
+        </label>
+      </div>
+
+      <div class="opt-card">
+        <input type="checkbox" id="optBullets" checked/>
+        <label for="optBullets">
+          <strong>Bullet Detection</strong>
+          Lines starting with –, •, *, – become lists
+        </label>
+      </div>
+
+      <div class="opt-card">
+        <input type="checkbox" id="optPageRange"/>
+        <label for="optPageRange">
+          <strong>Custom Page Range</strong>
+          Convert only specific pages
+        </label>
+      </div>
+
+    </div>
+
+    <!-- Page Range Row -->
+    <div class="page-range-wrap" id="pageRangeWrap">
+      From page
+      <input type="number" id="pageFrom" value="1" min="1"/>
+      to
+      <input type="number" id="pageTo" value="10" min="1"/>
+    </div>
+
+    <!-- Heading Detection Style -->
+    <div class="heading-style-wrap" id="headingStyleWrap">
+      <label>Heading Detection Rule</label>
+      <select id="headingRule">
+        <option value="caps">ALL CAPS lines → Heading 1</option>
+        <option value="bold_short">Short lines (&lt;60 chars) → Heading 2</option>
+        <option value="both" selected>Both (ALL CAPS = H1 · Short = H2)</option>
+        <option value="numbered">Numbered lines (1. 2. A. etc.) → Heading</option>
+      </select>
+    </div>
+
+    <!-- Font Size -->
+    <div class="font-wrap">
+      <label for="fontSizeSel" style="font-weight:600;white-space:nowrap;">Body Font Size:</label>
+      <select id="fontSizeSel">
+        <option value="8">8 pt</option>
+        <option value="9">9 pt</option>
+        <option value="10">10 pt</option>
+        <option value="11" selected>11 pt</option>
+        <option value="12">12 pt</option>
+        <option value="14">14 pt</option>
+      </select>
+      <label for="fontFamilySel" style="font-weight:600;white-space:nowrap;margin-left:6px;">Font:</label>
+      <select id="fontFamilySel">
+        <option value="Arial" selected>Arial</option>
+        <option value="Calibri">Calibri</option>
+        <option value="Times New Roman">Times New Roman</option>
+        <option value="Georgia">Georgia</option>
+        <option value="Verdana">Verdana</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Convert Button -->
+  <button id="convertBtn" onclick="startConversion()">⚡ Convert to DOCX</button>
+
+  <!-- Progress -->
+  <div id="progressWrap">
+    <div id="progressBar"><div id="progressFill"></div></div>
+    <div id="progressText">Preparing…</div>
+  </div>
+
+  <!-- Status -->
+  <div id="status"></div>
+
+  <!-- Stats Bar -->
+  <div id="statsBar">
+    <div class="stat-item"><strong id="statPages">—</strong>Pages</div>
+    <div class="stat-item"><strong id="statWords">—</strong>Words</div>
+    <div class="stat-item"><strong id="statChars">—</strong>Characters</div>
+    <div class="stat-item"><strong id="statHeadings">—</strong>Headings Found</div>
+    <div class="stat-item"><strong id="statTime">—</strong>Time Taken</div>
+  </div>
+
+  <!-- Text Preview -->
+  <div id="previewPanel">
+    <div class="preview-header">
+      <span>📄 Extracted Text Preview</span>
+      <button class="action-btn" style="flex:none;padding:4px 10px;font-size:.75rem;" onclick="copyPreview()">Copy</button>
+    </div>
+    <pre id="previewContent"></pre>
+  </div>
+
+  <!-- Action Row -->
+  <div id="actionRow">
+    <button class="action-btn primary" id="downloadBtn" onclick="downloadDocx()">
+      <svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-18L5.33 9h3.84v6h5.66V9h3.84L12 2z"/></svg>
+      Download DOCX
+    </button>
+    <button class="action-btn" onclick="copyAllText()">
+      <svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>
+      Copy Text
+    </button>
+    <button class="action-btn" onclick="convertAnother()">
+      <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+      Convert Another
+    </button>
+  </div>
+
+  <!-- Tips -->
+  <div class="tips-section">
+    <strong>💡 How to open in Google Docs</strong>
+    1. Download the DOCX file.<br/>
+    2. Go to <strong>drive.google.com</strong> and upload the file.<br/>
+    3. Right-click → <em>Open with → Google Docs</em>.<br/>
+    4. All text, headings &amp; formatting will be fully editable.
+  </div>
+
+</div>
+
+<!-- PDF.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+<!-- docx.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/docx/7.8.2/docx.umd.min.js"></script>
+
+<script>
+/* ═══════════════════════════════════════════════════════
+   State
+═══════════════════════════════════════════════════════ */
+let selectedFile = null;
+let extractedText = '';
+let docxBlob = null;
+let conversionStartTime = 0;
+
+/* ═══════════════════════════════════════════════════════
+   File Handling
+═══════════════════════════════════════════════════════ */
+function handleDragOver(e){
+  e.preventDefault();
+  document.getElementById('dropZone').classList.add('dragover');
+}
+function handleDragLeave(e){
+  document.getElementById('dropZone').classList.remove('dragover');
+}
+function handleDrop(e){
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('dragover');
+  const files = e.dataTransfer.files;
+  if(files.length && files[0].type === 'application/pdf') setFile(files[0]);
+  else showStatus('error','⚠️ Please drop a valid PDF file.');
+}
+function handleFileSelect(input){
+  if(input.files.length) setFile(input.files[0]);
+}
+function setFile(file){
+  if(file.size > 50*1024*1024){ showStatus('error','⚠️ File too large (max 50 MB).'); return; }
+  selectedFile = file;
+  document.getElementById('fileName').textContent = file.name;
+  document.getElementById('fileSize').textContent = formatBytes(file.size);
+  document.getElementById('fileInfo').style.display = 'flex';
+  resetOutput();
+}
+function clearFile(){
+  selectedFile = null;
+  document.getElementById('pdfInput').value = '';
+  document.getElementById('fileInfo').style.display = 'none';
+  resetOutput();
+  hideStatus();
+}
+function formatBytes(b){
+  if(b<1024) return b+' B';
+  if(b<1024*1024) return (b/1024).toFixed(1)+' KB';
+  return (b/(1024*1024)).toFixed(2)+' MB';
+}
+function resetOutput(){
+  docxBlob = null;
+  extractedText = '';
+  document.getElementById('actionRow').style.display = 'none';
+  document.getElementById('previewPanel').style.display = 'none';
+  document.getElementById('statsBar').style.display = 'none';
+  document.getElementById('progressWrap').style.display = 'none';
+  setProgress(0,'');
+}
+
+/* ═══════════════════════════════════════════════════════
+   Option Toggles
+═══════════════════════════════════════════════════════ */
+document.getElementById('optPageRange').addEventListener('change', function(){
+  document.getElementById('pageRangeWrap').style.display = this.checked ? 'flex' : 'none';
+});
+document.getElementById('optHeadings').addEventListener('change', function(){
+  document.getElementById('headingStyleWrap').style.display = this.checked ? 'block' : 'none';
+});
+// Show heading style selector by default since optHeadings is checked
+document.addEventListener('DOMContentLoaded', function(){
+  document.getElementById('headingStyleWrap').style.display = 'block';
+});
+
+/* ═══════════════════════════════════════════════════════
+   Progress & Status
+═══════════════════════════════════════════════════════ */
+function setProgress(pct, msg){
+  document.getElementById('progressFill').style.width = pct+'%';
+  if(msg) document.getElementById('progressText').textContent = msg;
+}
+function showStatus(type, msg){
+  const el = document.getElementById('status');
+  el.className = 'status '+type;
+  el.textContent = msg;
+  el.style.display = 'flex';
+}
+function hideStatus(){
+  document.getElementById('status').style.display = 'none';
+}
+
+/* ═══════════════════════════════════════════════════════
+   Core Conversion
+═══════════════════════════════════════════════════════ */
+async function startConversion(){
+  if(!selectedFile){ showStatus('error','⚠️ Please select a PDF file first.'); return; }
+
+  conversionStartTime = Date.now();
+  const btn = document.getElementById('convertBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Converting…';
+  resetOutput();
+  hideStatus();
+
+  document.getElementById('progressWrap').style.display = 'block';
+  setProgress(5,'Loading PDF…');
+
+  try{
+    // Read file
+    const arrayBuffer = await selectedFile.arrayBuffer();
+    const pdfData = new Uint8Array(arrayBuffer);
+
+    // Load PDF
+    const pdf = await pdfjsLib.getDocument({data: pdfData, cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/cmaps/',cMapPacked:true}).promise;
+    const totalPages = pdf.numPages;
+
+    // Determine page range
+    let fromPage = 1, toPage = totalPages;
+    if(document.getElementById('optPageRange').checked){
+      fromPage = Math.max(1, parseInt(document.getElementById('pageFrom').value)||1);
+      toPage   = Math.min(totalPages, parseInt(document.getElementById('pageTo').value)||totalPages);
+      if(fromPage > toPage){ showStatus('error','⚠️ Invalid page range.'); resetBtn(); return; }
+    }
+
+    // Options
+    const doHeadings     = document.getElementById('optHeadings').checked;
+    const doPageBreaks   = document.getElementById('optPageBreaks').checked;
+    const doPageNumbers  = document.getElementById('optPageNumbers').checked;
+    const doTrim         = document.getElementById('optTrimWhitespace').checked;
+    const doBullets      = document.getElementById('optBullets').checked;
+    const headingRule    = document.getElementById('headingRule').value;
+    const fontSize       = parseInt(document.getElementById('fontSizeSel').value)||11;
+    const fontFamily     = document.getElementById('fontFamilySel').value;
+
+    // Extract text page by page
+    const pagesText = [];
+    for(let i = fromPage; i <= toPage; i++){
+      setProgress( Math.round(5 + ((i-fromPage)/(toPage-fromPage+1))*55), `Extracting text — Page ${i} of ${toPage}…`);
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent({normalizeWhitespace:true});
+
+      // Group items into lines by Y position
+      const items = content.items;
+      const lineMap = {};
+      for(const item of items){
+        if(!item.str) continue;
+        const y = Math.round(item.transform[5]);
+        if(!lineMap[y]) lineMap[y] = [];
+        lineMap[y].push(item);
+      }
+      const sortedYs = Object.keys(lineMap).map(Number).sort((a,b)=>b-a);
+      const lines = sortedYs.map(y => lineMap[y].sort((a,b)=>a.transform[4]-b.transform[4]).map(it=>it.str).join(' ').trim());
+      pagesText.push(lines.join('\n'));
+    }
+
+    setProgress(65,'Building document structure…');
+
+    // Flatten & clean
+    const rawPages = pagesText;
+    extractedText = rawPages.join('\n\n--- Page Break ---\n\n');
+
+    // Build DOCX paragraphs
+    setProgress(72,'Generating DOCX paragraphs…');
+
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, LevelFormat } = window.docx;
+
+    const docChildren = [];
+    let headingCount = 0;
+    let wordCount = 0;
+
+    for(let pi=0; pi<rawPages.length; pi++){
+      if(doPageNumbers){
+        docChildren.push(new Paragraph({
+          children:[new TextRun({text:`— Page ${pi + fromPage} —`, color:'888888', size: (fontSize-2)*2, font: fontFamily})],
+          alignment: AlignmentType.CENTER,
+          spacing:{after:80}
+        }));
+      }
+
+      let lines = rawPages[pi].split('\n');
+
+      if(doTrim){
+        lines = lines.map(l=>l.replace(/\s{2,}/g,' ').trim());
+        // remove runs of >2 blank lines
+        const cleaned = [];
+        let blankRun = 0;
+        for(const l of lines){
+          if(l===''){blankRun++; if(blankRun<=2) cleaned.push(l);}
+          else{blankRun=0; cleaned.push(l);}
+        }
+        lines = cleaned;
+      }
+
+      for(const rawLine of lines){
+        const line = rawLine.trim();
+        wordCount += line.split(/\s+/).filter(Boolean).length;
+
+        if(!line){
+          docChildren.push(new Paragraph({spacing:{after:60}}));
+          continue;
+        }
+
+        // Bullet detection
+        if(doBullets && /^[\u2022\u2013\-\*\+]\s/.test(line)){
+          const bulletText = line.replace(/^[\u2022\u2013\-\*\+]\s+/,'');
+          docChildren.push(new Paragraph({
+            bullet:{level:0},
+            children:[new TextRun({text: bulletText, size: fontSize*2, font: fontFamily})]
+          }));
+          continue;
+        }
+
+        // Numbered bullet
+        if(doBullets && /^\d+[\.\)]\s/.test(line)){
+          const numText = line.replace(/^\d+[\.\)]\s+/,'');
+          docChildren.push(new Paragraph({
+            numbering:{reference:'default-numbering', level:0},
+            children:[new TextRun({text: numText, size: fontSize*2, font: fontFamily})]
+          }));
+          continue;
+        }
+
+        // Heading detection
+        if(doHeadings){
+          let headLevel = null;
+          const isAllCaps = line === line.toUpperCase() && /[A-Z]/.test(line) && line.length > 2 && line.length < 100;
+          const isShortLine = line.length < 60 && !/[.?!;,]$/.test(line) && line.length > 3;
+          const isNumbered = /^(\d+|[A-Z])[.\)]\s/.test(line);
+
+          if(headingRule==='caps' && isAllCaps) headLevel = HeadingLevel.HEADING_1;
+          else if(headingRule==='bold_short' && isShortLine) headLevel = HeadingLevel.HEADING_2;
+          else if(headingRule==='both'){
+            if(isAllCaps) headLevel = HeadingLevel.HEADING_1;
+            else if(isShortLine) headLevel = HeadingLevel.HEADING_2;
+          }
+          else if(headingRule==='numbered' && isNumbered) headLevel = HeadingLevel.HEADING_2;
+
+          if(headLevel !== null){
+            headingCount++;
+            docChildren.push(new Paragraph({
+              heading: headLevel,
+              children:[new TextRun({text: line, font: fontFamily})]
+            }));
+            continue;
+          }
+        }
+
+        // Normal paragraph
+        docChildren.push(new Paragraph({
+          children:[new TextRun({text: line, size: fontSize*2, font: fontFamily})],
+          spacing:{after:60}
+        }));
+      }
+
+      // Page break between pages
+      if(doPageBreaks && pi < rawPages.length-1){
+        docChildren.push(new Paragraph({
+          children:[new TextRun({text:'', break:1})],
+          pageBreakBefore: true
+        }));
+      }
+    }
+
+    setProgress(88,'Packing DOCX file…');
+
+    const doc = new Document({
+      numbering:{
+        config:[{
+          reference:'default-numbering',
+          levels:[{
+            level:0,
+            format: LevelFormat ? LevelFormat.DECIMAL : 'decimal',
+            text:'%1.',
+            alignment: AlignmentType.LEFT
+          }]
+        }]
+      },
+      sections:[{
+        properties:{},
+        children: docChildren
+      }]
+    });
+
+    docxBlob = await Packer.toBlob(doc);
+
+    setProgress(100,'Done!');
+
+    // Stats
+    const elapsed = ((Date.now()-conversionStartTime)/1000).toFixed(1)+'s';
+    document.getElementById('statPages').textContent = toPage-fromPage+1;
+    document.getElementById('statWords').textContent = wordCount.toLocaleString();
+    document.getElementById('statChars').textContent = extractedText.replace(/\s/g,'').length.toLocaleString();
+    document.getElementById('statHeadings').textContent = headingCount;
+    document.getElementById('statTime').textContent = elapsed;
+    document.getElementById('statsBar').style.display = 'flex';
+
+    // Preview
+    document.getElementById('previewContent').textContent = extractedText.slice(0,1200)+(extractedText.length>1200?'\n\n… (truncated for preview)':'');
+    document.getElementById('previewPanel').style.display = 'block';
+
+    // Action row
+    document.getElementById('actionRow').style.display = 'flex';
+
+    showStatus('success','✅ Conversion complete! Click "Download DOCX" to save your file.');
+
+  } catch(err){
+    console.error(err);
+    showStatus('error','❌ Conversion failed: '+err.message);
+    setProgress(0,'');
+    document.getElementById('progressWrap').style.display = 'none';
+  }
+
+  resetBtn();
+}
+
+function resetBtn(){
+  const btn = document.getElementById('convertBtn');
+  btn.disabled = false;
+  btn.textContent = '⚡ Convert to DOCX';
+}
+
+/* ═══════════════════════════════════════════════════════
+   Actions
+═══════════════════════════════════════════════════════ */
+function downloadDocx(){
+  if(!docxBlob){ showStatus('error','No file ready. Please convert first.'); return; }
+  const baseName = selectedFile ? selectedFile.name.replace(/\.pdf$/i,'') : 'converted';
+  const url = URL.createObjectURL(docxBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = baseName+'.docx';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 5000);
+}
+
+function copyAllText(){
+  if(!extractedText){ showStatus('error','No text extracted yet.'); return; }
+  navigator.clipboard.writeText(extractedText).then(()=>{
+    showStatus('success','✅ Full text copied to clipboard!');
+  }).catch(()=>{
+    showStatus('error','❌ Could not copy — please copy from the preview box.');
+  });
+}
+
+function copyPreview(){
+  const txt = document.getElementById('previewContent').textContent;
+  navigator.clipboard.writeText(txt).then(()=>{
+    showStatus('success','✅ Preview text copied!');
+  }).catch(()=>{});
+}
+
+function convertAnother(){
+  clearFile();
+  document.getElementById('pdfInput').value = '';
+  selectedFile = null;
+  document.getElementById('fileInfo').style.display = 'none';
+  resetOutput();
+  hideStatus();
+}
+
+// Show heading style on load since checkbox is checked
+window.addEventListener('load', function(){
+  document.getElementById('headingStyleWrap').style.display =
+    document.getElementById('optHeadings').checked ? 'block' : 'none';
+});
+</script>
+</body>
+</html>
