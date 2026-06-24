@@ -26,6 +26,28 @@
   }
   .pdftool-header p{font-size:.82rem;color:#666;}
 
+  /* ── Library status banner ── */
+  #libStatus{
+    display:none;
+    align-items:center;
+    gap:8px;
+    background:#fff7e6;
+    border:1px solid #ffd591;
+    color:#8a5a00;
+    border-radius:8px;
+    padding:9px 13px;
+    font-size:.8rem;
+    margin-bottom:14px;
+  }
+  #libStatus.ready{background:#e6f4ea;border-color:#b7dfc4;color:#1e6b3b;}
+  #libStatus.failed{background:#fce8e6;border-color:#f5b7b1;color:#c0392b;}
+  #libStatus .spinner{
+    width:13px;height:13px;border-radius:50%;
+    border:2px solid currentColor;border-right-color:transparent;
+    animation:spin .7s linear infinite;flex-shrink:0;
+  }
+  @keyframes spin{to{transform:rotate(360deg);}}
+
   /* ── Drop Zone ── */
   #dropZone{
     border:2.5px dashed #1a73e8;
@@ -38,6 +60,7 @@
     position:relative;
   }
   #dropZone.dragover{background:#dceeff;border-color:#0d5db5;}
+  #dropZone.disabled{opacity:.55;cursor:not-allowed;}
   #dropZone svg{width:46px;height:46px;margin-bottom:10px;fill:#1a73e8;}
   #dropZone p{font-size:.9rem;color:#444;margin-bottom:6px;}
   #dropZone small{font-size:.75rem;color:#888;}
@@ -108,6 +131,7 @@
     text-align:center;
   }
   .page-range-wrap input[type=number]:focus{outline:none;border-color:#1a73e8;}
+  .page-range-wrap .range-hint{font-size:.75rem;color:#888;margin-left:4px;}
 
   /* ── Heading Style Selector ── */
   .heading-style-wrap{
@@ -134,6 +158,7 @@
     gap:10px;
     font-size:.83rem;
     color:#444;
+    flex-wrap:wrap;
   }
   .font-wrap select{
     padding:6px 10px;
@@ -228,7 +253,6 @@
 
   /* ── Stats ── */
   #statsBar{
-    display:none;
     margin-top:14px;
     background:#f8f9ff;
     border:1.5px solid #dde3f0;
@@ -300,8 +324,14 @@
     <p>Convert PDF into editable DOCX for Google Docs</p>
   </div>
 
+  <!-- Library load status -->
+  <div id="libStatus">
+    <span class="spinner"></span>
+    <span id="libStatusText">Loading PDF and DOCX engines…</span>
+  </div>
+
   <!-- Drop Zone -->
-  <div id="dropZone" onclick="document.getElementById('pdfInput').click()"
+  <div id="dropZone" onclick="handleZoneClick()"
        ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
     <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 1.5L18.5 9H13V3.5zM6 20V4h5v7h7v9H6z"/></svg>
     <p><strong>Click to select</strong> or drag &amp; drop your PDF here</p>
@@ -378,6 +408,7 @@
       <input type="number" id="pageFrom" value="1" min="1"/>
       to
       <input type="number" id="pageTo" value="10" min="1"/>
+      <span class="range-hint" id="rangeHint"></span>
     </div>
 
     <!-- Heading Detection Style -->
@@ -414,7 +445,7 @@
   </div>
 
   <!-- Convert Button -->
-  <button id="convertBtn" onclick="startConversion()">⚡ Convert to DOCX</button>
+  <button id="convertBtn" onclick="startConversion()" disabled>⏳ Loading engines…</button>
 
   <!-- Progress -->
   <div id="progressWrap">
@@ -470,17 +501,130 @@
 
 </div>
 
-<!-- PDF.js -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
-<!-- docx.js -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/docx/7.8.2/docx.umd.min.js"></script>
-
 <script>
+/* ═══════════════════════════════════════════════════════
+   Robust library loading
+   ───────────────────────────────────────────────────────
+   The original bug: the docx.js UMD bundle from cdnjs did
+   not reliably attach itself to window.docx (depending on
+   network conditions / CDN build), so the code crashed
+   later with "Cannot destructure property 'Document' of
+   'window.docx' as it is undefined" the moment a user
+   clicked Convert. We now:
+     1. Load both libraries with explicit <script> tags we
+        control, with a fallback CDN for each.
+     2. Wait for actual readiness (poll for the global)
+        instead of assuming load = ready.
+     3. Surface a clear banner + disable the Convert button
+        until both libraries are confirmed present.
+     4. Show a friendly, actionable error if loading fails
+        instead of an uncaught destructure exception.
+═══════════════════════════════════════════════════════ */
+const PDFJS_SOURCES = [
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js',
+  'https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/build/pdf.min.js'
+];
+const PDFJS_WORKER_SOURCES = [
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js',
+  'https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/build/pdf.worker.min.js'
+];
+const DOCX_SOURCES = [
+  'https://cdnjs.cloudflare.com/ajax/libs/docx/8.5.0/docx.umd.js',
+  'https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/docx/7.8.2/docx.umd.min.js'
+];
+
+let libsReady = false;
+
+function loadScript(src){
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = () => resolve(src);
+    s.onerror = () => reject(new Error('Failed to load '+src));
+    document.head.appendChild(s);
+  });
+}
+
+// Try each source in order until the readiness check passes.
+async function loadWithFallback(sources, isReady, label){
+  for(const src of sources){
+    try{
+      await loadScript(src);
+      // Give the script a moment to finish attaching its global
+      // (some UMD bundles attach asynchronously on next tick).
+      for(let i=0;i<10;i++){
+        if(isReady()) return true;
+        await new Promise(r=>setTimeout(r,100));
+      }
+      if(isReady()) return true;
+      console.warn(label+': loaded '+src+' but global not ready, trying next source…');
+    }catch(e){
+      console.warn(label+': '+e.message+' — trying next source…');
+    }
+  }
+  return false;
+}
+
+function setLibStatus(state, text){
+  const el = document.getElementById('libStatus');
+  el.className = state;
+  el.style.display = 'flex';
+  document.getElementById('libStatusText').textContent = text;
+  const spinner = el.querySelector('.spinner');
+  if(spinner && (state === 'ready' || state === 'failed')){
+    spinner.style.display = 'none';
+  }
+}
+
+async function initLibraries(){
+  setLibStatus('', 'Loading PDF and DOCX engines…');
+
+  const pdfOk = await loadWithFallback(
+    PDFJS_SOURCES,
+    () => typeof window.pdfjsLib !== 'undefined',
+    'pdf.js'
+  );
+  if(pdfOk){
+    try{
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SOURCES[0];
+    }catch(e){ /* non-fatal */ }
+  }
+
+  const docxOk = await loadWithFallback(
+    DOCX_SOURCES,
+    () => typeof window.docx !== 'undefined' && typeof window.docx.Document !== 'undefined',
+    'docx.js'
+  );
+
+  if(pdfOk && docxOk){
+    libsReady = true;
+    setLibStatus('ready', '✅ Ready to convert');
+    setTimeout(()=>{ document.getElementById('libStatus').style.display='none'; }, 1500);
+    const btn = document.getElementById('convertBtn');
+    btn.disabled = false;
+    btn.textContent = '⚡ Convert to DOCX';
+  } else {
+    libsReady = false;
+    const missing = [!pdfOk && 'PDF reader', !docxOk && 'DOCX writer'].filter(Boolean).join(' and ');
+    setLibStatus('failed', '❌ Could not load the '+missing+'. Check your internet connection and reload the page.');
+    document.getElementById('convertBtn').textContent = '⚠️ Engine unavailable — reload page';
+  }
+}
+
+initLibraries();
+
+function handleZoneClick(){
+  document.getElementById('pdfInput').click();
+}
+
 /* ═══════════════════════════════════════════════════════
    State
 ═══════════════════════════════════════════════════════ */
 let selectedFile = null;
-let extractedText = '';
+let extractedText = '';      // raw extracted text (for stats / fallback)
+let displayText = '';        // cleaned text actually shown/copied/exported
 let docxBlob = null;
 let conversionStartTime = 0;
 
@@ -505,12 +649,17 @@ function handleFileSelect(input){
   if(input.files.length) setFile(input.files[0]);
 }
 function setFile(file){
+  if(file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')){
+    showStatus('error','⚠️ Please choose a PDF file.');
+    return;
+  }
   if(file.size > 50*1024*1024){ showStatus('error','⚠️ File too large (max 50 MB).'); return; }
   selectedFile = file;
   document.getElementById('fileName').textContent = file.name;
   document.getElementById('fileSize').textContent = formatBytes(file.size);
   document.getElementById('fileInfo').style.display = 'flex';
   resetOutput();
+  hideStatus();
 }
 function clearFile(){
   selectedFile = null;
@@ -527,6 +676,7 @@ function formatBytes(b){
 function resetOutput(){
   docxBlob = null;
   extractedText = '';
+  displayText = '';
   document.getElementById('actionRow').style.display = 'none';
   document.getElementById('previewPanel').style.display = 'none';
   document.getElementById('statsBar').style.display = 'none';
@@ -543,9 +693,20 @@ document.getElementById('optPageRange').addEventListener('change', function(){
 document.getElementById('optHeadings').addEventListener('change', function(){
   document.getElementById('headingStyleWrap').style.display = this.checked ? 'block' : 'none';
 });
-// Show heading style selector by default since optHeadings is checked
+
+// Keep "to" >= "from" in the page range inputs.
+document.getElementById('pageFrom').addEventListener('change', function(){
+  const to = document.getElementById('pageTo');
+  const fromVal = parseInt(this.value) || 0;
+  const toVal = parseInt(to.value) || 0;
+  if(toVal < fromVal){
+    to.value = fromVal;
+  }
+});
+
 document.addEventListener('DOMContentLoaded', function(){
-  document.getElementById('headingStyleWrap').style.display = 'block';
+  document.getElementById('headingStyleWrap').style.display =
+    document.getElementById('optHeadings').checked ? 'block' : 'none';
 });
 
 /* ═══════════════════════════════════════════════════════
@@ -569,6 +730,10 @@ function hideStatus(){
    Core Conversion
 ═══════════════════════════════════════════════════════ */
 async function startConversion(){
+  if(!libsReady){
+    showStatus('error','⚠️ The conversion engine has not finished loading yet. Please wait a moment and try again, or reload the page if this persists.');
+    return;
+  }
   if(!selectedFile){ showStatus('error','⚠️ Please select a PDF file first.'); return; }
 
   conversionStartTime = Date.now();
@@ -582,6 +747,15 @@ async function startConversion(){
   setProgress(5,'Loading PDF…');
 
   try{
+    // Defensive re-check right before use — guards against the
+    // exact failure mode that caused the original bug report.
+    if(typeof window.docx === 'undefined' || typeof window.docx.Document === 'undefined'){
+      throw new Error('The DOCX engine is not available. Please reload the page and try again.');
+    }
+    if(typeof window.pdfjsLib === 'undefined'){
+      throw new Error('The PDF engine is not available. Please reload the page and try again.');
+    }
+
     // Read file
     const arrayBuffer = await selectedFile.arrayBuffer();
     const pdfData = new Uint8Array(arrayBuffer);
@@ -595,7 +769,7 @@ async function startConversion(){
     if(document.getElementById('optPageRange').checked){
       fromPage = Math.max(1, parseInt(document.getElementById('pageFrom').value)||1);
       toPage   = Math.min(totalPages, parseInt(document.getElementById('pageTo').value)||totalPages);
-      if(fromPage > toPage){ showStatus('error','⚠️ Invalid page range.'); resetBtn(); return; }
+      if(fromPage > toPage){ showStatus('error','⚠️ Invalid page range: "From" must be less than or equal to "To".'); resetBtn(); document.getElementById('progressWrap').style.display='none'; return; }
     }
 
     // Options
@@ -631,66 +805,104 @@ async function startConversion(){
 
     setProgress(65,'Building document structure…');
 
-    // Flatten & clean
+    // Keep an untouched copy for stats, then build the cleaned
+    // version that actually gets shown/copied/exported so the
+    // preview always matches the downloaded file.
     const rawPages = pagesText;
     extractedText = rawPages.join('\n\n--- Page Break ---\n\n');
+
+    // Apply cleanup (if enabled) to a working copy of each page's
+    // lines up front, so DOCX building, preview, and copy buttons
+    // all use exactly the same cleaned text.
+    const cleanedPages = rawPages.map(pageText => {
+      let lines = pageText.split('\n');
+      if(doTrim){
+        lines = lines.map(l=>l.replace(/\s{2,}/g,' ').trim());
+        const cleaned = [];
+        let blankRun = 0;
+        for(const l of lines){
+          if(l===''){ blankRun++; if(blankRun<=2) cleaned.push(l); }
+          else{ blankRun=0; cleaned.push(l); }
+        }
+        lines = cleaned;
+      }
+      return lines;
+    });
+    displayText = cleanedPages.map(lines=>lines.join('\n')).join('\n\n--- Page Break ---\n\n');
 
     // Build DOCX paragraphs
     setProgress(72,'Generating DOCX paragraphs…');
 
-    const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, LevelFormat } = window.docx;
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, LevelFormat, PageBreak } = window.docx;
 
     const docChildren = [];
     let headingCount = 0;
     let wordCount = 0;
+    let usesNumberedList = false;
 
-    for(let pi=0; pi<rawPages.length; pi++){
+    // First pass: detect whether numbered lists are needed so we
+    // only register the numbering definition when it's actually used.
+    for(const lines of cleanedPages){
+      for(const raw of lines){
+        const line = raw.trim();
+        if(doBullets && /^\d+[.)]\s/.test(line)){ usesNumberedList = true; break; }
+      }
+      if(usesNumberedList) break;
+    }
+
+    for(let pi=0; pi<cleanedPages.length; pi++){
+      // Page break BEFORE this page's content (except the first page),
+      // attached to the first real paragraph rather than left dangling
+      // on its own empty paragraph — fixes the extra-blank-page bug.
+      let pageBreakPending = doPageBreaks && pi > 0;
+
       if(doPageNumbers){
         docChildren.push(new Paragraph({
-          children:[new TextRun({text:`— Page ${pi + fromPage} —`, color:'888888', size: (fontSize-2)*2, font: fontFamily})],
+          children:[new TextRun({text:`— Page ${pi + fromPage} —`, color:'888888', size: Math.max(fontSize-2,6)*2, font: fontFamily})],
           alignment: AlignmentType.CENTER,
-          spacing:{after:80}
+          spacing:{after:80},
+          pageBreakBefore: pageBreakPending
         }));
+        pageBreakPending = false;
       }
 
-      let lines = rawPages[pi].split('\n');
+      const lines = lines_for_page(cleanedPages[pi]);
 
-      if(doTrim){
-        lines = lines.map(l=>l.replace(/\s{2,}/g,' ').trim());
-        // remove runs of >2 blank lines
-        const cleaned = [];
-        let blankRun = 0;
-        for(const l of lines){
-          if(l===''){blankRun++; if(blankRun<=2) cleaned.push(l);}
-          else{blankRun=0; cleaned.push(l);}
-        }
-        lines = cleaned;
-      }
+      let pageHasContent = false;
 
       for(const rawLine of lines){
         const line = rawLine.trim();
-        wordCount += line.split(/\s+/).filter(Boolean).length;
 
         if(!line){
+          // Skip leading blank lines so the page break doesn't end
+          // up attached to an empty paragraph either.
+          if(!pageHasContent) continue;
           docChildren.push(new Paragraph({spacing:{after:60}}));
           continue;
         }
 
+        wordCount += line.split(/\s+/).filter(Boolean).length;
+        const applyBreak = pageBreakPending;
+        pageBreakPending = false;
+        pageHasContent = true;
+
         // Bullet detection
-        if(doBullets && /^[\u2022\u2013\-\*\+]\s/.test(line)){
-          const bulletText = line.replace(/^[\u2022\u2013\-\*\+]\s+/,'');
+        if(doBullets && /^[\u2022\u2013\-*+]\s/.test(line)){
+          const bulletText = line.replace(/^[\u2022\u2013\-*+]\s+/,'');
           docChildren.push(new Paragraph({
             bullet:{level:0},
+            pageBreakBefore: applyBreak,
             children:[new TextRun({text: bulletText, size: fontSize*2, font: fontFamily})]
           }));
           continue;
         }
 
         // Numbered bullet
-        if(doBullets && /^\d+[\.\)]\s/.test(line)){
-          const numText = line.replace(/^\d+[\.\)]\s+/,'');
+        if(doBullets && /^\d+[.)]\s/.test(line)){
+          const numText = line.replace(/^\d+[.)]\s+/,'');
           docChildren.push(new Paragraph({
             numbering:{reference:'default-numbering', level:0},
+            pageBreakBefore: applyBreak,
             children:[new TextRun({text: numText, size: fontSize*2, font: fontFamily})]
           }));
           continue;
@@ -700,8 +912,12 @@ async function startConversion(){
         if(doHeadings){
           let headLevel = null;
           const isAllCaps = line === line.toUpperCase() && /[A-Z]/.test(line) && line.length > 2 && line.length < 100;
-          const isShortLine = line.length < 60 && !/[.?!;,]$/.test(line) && line.length > 3;
-          const isNumbered = /^(\d+|[A-Z])[.\)]\s/.test(line);
+          // Tightened: require the line to look heading-shaped (few words,
+          // no terminal punctuation) rather than just "short", which was
+          // flagging ordinary short sentences as headings.
+          const wordCountInLine = line.split(/\s+/).filter(Boolean).length;
+          const isShortLine = line.length < 60 && wordCountInLine <= 8 && !/[.?!;,:]$/.test(line) && line.length > 3;
+          const isNumbered = /^(\d+|[A-Z])[.)]\s/.test(line);
 
           if(headingRule==='caps' && isAllCaps) headLevel = HeadingLevel.HEADING_1;
           else if(headingRule==='bold_short' && isShortLine) headLevel = HeadingLevel.HEADING_2;
@@ -715,6 +931,7 @@ async function startConversion(){
             headingCount++;
             docChildren.push(new Paragraph({
               heading: headLevel,
+              pageBreakBefore: applyBreak,
               children:[new TextRun({text: line, font: fontFamily})]
             }));
             continue;
@@ -723,24 +940,30 @@ async function startConversion(){
 
         // Normal paragraph
         docChildren.push(new Paragraph({
+          pageBreakBefore: applyBreak,
           children:[new TextRun({text: line, size: fontSize*2, font: fontFamily})],
           spacing:{after:60}
         }));
       }
 
-      // Page break between pages
-      if(doPageBreaks && pi < rawPages.length-1){
-        docChildren.push(new Paragraph({
-          children:[new TextRun({text:'', break:1})],
-          pageBreakBefore: true
-        }));
+      // If the whole page was blank (no content emitted at all) but a
+      // page break was still owed, fall back to an explicit PageBreak
+      // run so we never silently lose the requested break.
+      if(pageBreakPending){
+        docChildren.push(new Paragraph({ children:[ new PageBreak() ] }));
       }
     }
 
     setProgress(88,'Packing DOCX file…');
 
-    const doc = new Document({
-      numbering:{
+    const docConfig = {
+      sections:[{
+        properties:{},
+        children: docChildren
+      }]
+    };
+    if(usesNumberedList){
+      docConfig.numbering = {
         config:[{
           reference:'default-numbering',
           levels:[{
@@ -750,12 +973,10 @@ async function startConversion(){
             alignment: AlignmentType.LEFT
           }]
         }]
-      },
-      sections:[{
-        properties:{},
-        children: docChildren
-      }]
-    });
+      };
+    }
+
+    const doc = new Document(docConfig);
 
     docxBlob = await Packer.toBlob(doc);
 
@@ -765,13 +986,13 @@ async function startConversion(){
     const elapsed = ((Date.now()-conversionStartTime)/1000).toFixed(1)+'s';
     document.getElementById('statPages').textContent = toPage-fromPage+1;
     document.getElementById('statWords').textContent = wordCount.toLocaleString();
-    document.getElementById('statChars').textContent = extractedText.replace(/\s/g,'').length.toLocaleString();
+    document.getElementById('statChars').textContent = displayText.replace(/\s/g,'').length.toLocaleString();
     document.getElementById('statHeadings').textContent = headingCount;
     document.getElementById('statTime').textContent = elapsed;
     document.getElementById('statsBar').style.display = 'flex';
 
-    // Preview
-    document.getElementById('previewContent').textContent = extractedText.slice(0,1200)+(extractedText.length>1200?'\n\n… (truncated for preview)':'');
+    // Preview — now uses the same cleaned text as the DOCX/copy buttons
+    document.getElementById('previewContent').textContent = displayText.slice(0,1200)+(displayText.length>1200?'\n\n… (truncated for preview)':'');
     document.getElementById('previewPanel').style.display = 'block';
 
     // Action row
@@ -789,10 +1010,16 @@ async function startConversion(){
   resetBtn();
 }
 
+// Small helper kept separate so the per-page line list is easy to
+// reason about / extend later (e.g. per-line styling hooks).
+function lines_for_page(lines){
+  return lines;
+}
+
 function resetBtn(){
   const btn = document.getElementById('convertBtn');
-  btn.disabled = false;
-  btn.textContent = '⚡ Convert to DOCX';
+  btn.disabled = !libsReady;
+  btn.textContent = libsReady ? '⚡ Convert to DOCX' : '⚠️ Engine unavailable — reload page';
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -805,13 +1032,15 @@ function downloadDocx(){
   const a = document.createElement('a');
   a.href = url;
   a.download = baseName+'.docx';
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(()=>URL.revokeObjectURL(url), 5000);
 }
 
 function copyAllText(){
-  if(!extractedText){ showStatus('error','No text extracted yet.'); return; }
-  navigator.clipboard.writeText(extractedText).then(()=>{
+  if(!displayText){ showStatus('error','No text extracted yet.'); return; }
+  navigator.clipboard.writeText(displayText).then(()=>{
     showStatus('success','✅ Full text copied to clipboard!');
   }).catch(()=>{
     showStatus('error','❌ Could not copy — please copy from the preview box.');
@@ -820,25 +1049,17 @@ function copyAllText(){
 
 function copyPreview(){
   const txt = document.getElementById('previewContent').textContent;
+  if(!txt){ showStatus('error','Nothing to copy yet.'); return; }
   navigator.clipboard.writeText(txt).then(()=>{
     showStatus('success','✅ Preview text copied!');
-  }).catch(()=>{});
+  }).catch(()=>{
+    showStatus('error','❌ Could not copy — please select the text manually.');
+  });
 }
 
 function convertAnother(){
   clearFile();
-  document.getElementById('pdfInput').value = '';
-  selectedFile = null;
-  document.getElementById('fileInfo').style.display = 'none';
-  resetOutput();
-  hideStatus();
 }
-
-// Show heading style on load since checkbox is checked
-window.addEventListener('load', function(){
-  document.getElementById('headingStyleWrap').style.display =
-    document.getElementById('optHeadings').checked ? 'block' : 'none';
-});
 </script>
 </body>
 </html>
